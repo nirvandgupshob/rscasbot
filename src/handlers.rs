@@ -1,16 +1,8 @@
-use crate::db::persist;
 use crate::game::{combo_name, payout_for};
 use crate::models::{Storage, UserData, DAILY_AMOUNT, SPIN_COST};
 use chrono::Local;
 use serde_json::Value;
-use sqlx::SqlitePool; // или use sqlx::sqlite::SqlitePool;
 
-// Как показывать игрока в топе/сообщениях: @username, если он есть у
-// юзера в Telegram, иначе просто имя (без id — так топ читаемее).
-//
-// Между "@" и ником — zero-width space (невидимый символ). Он ломает
-// Telegram-парсер упоминаний, так что "@username" в /top выглядит как
-// обычный текст и НЕ триггерит уведомление/пуш у пользователя.
 fn display_name(data: &UserData) -> String {
     match &data.username {
         Some(u) => format!("@\u{200B}{u}"),
@@ -18,10 +10,6 @@ fn display_name(data: &UserData) -> String {
     }
 }
 
-// Апдейт форвардили -> игнорируем полностью, независимо от содержимого.
-// Проверяем и актуальное поле forward_origin (Bot API 7.0+), и legacy-поля
-// (forward_date/forward_from/forward_from_chat/forward_sender_name) на
-// случай если сервер когда-либо отдаст старый формат.
 fn is_forwarded(message: &Value) -> bool {
     const FORWARD_FIELDS: [&str; 5] = [
         "forward_origin",
@@ -49,7 +37,6 @@ pub async fn handle_message(
     base: &str,
     message: &Value,
     storage: &Storage,
-    pool: &SqlitePool,
 ) {
     if is_forwarded(message) {
         return;
@@ -58,8 +45,6 @@ pub async fn handle_message(
     let Some(chat_id) = message["chat"]["id"].as_i64() else {
         return;
     };
-    // Сообщения без "from" (например, анонимные админы/каналы) пропускаем —
-    // нет однозначного игрока, которому можно засчитать баланс.
     let Some(from) = message.get("from") else {
         return;
     };
@@ -70,22 +55,13 @@ pub async fn handle_message(
     let username = from["username"].as_str().map(|s| s.to_string());
     let key = (chat_id, user_id);
 
-    // Обновляем актуальные username/first_name — но ТОЛЬКО у тех, кто уже
-    // есть в storage (то есть реально играл: брал /daily или крутил 🎰).
-    // storage.entry(...).or_default() тут нельзя — это создавало бы запись
-    // для любого, кто просто написал что-то в чат, и такие "пустышки" потом
-    // всплывали в /top.
-    let name_changed = if let Some(mut entry) = storage.get_mut(&key) {
+    if let Some(mut entry) = storage.get_mut(&key) {
         let changed = entry.first_name != first_name || entry.username != username;
         entry.first_name = first_name.to_string();
         entry.username = username;
-        changed
-    } else {
-        false
-    };
-    if name_changed {
-        let snapshot = storage.get(&key).unwrap().clone();
-        persist(pool, chat_id, user_id, &snapshot).await;
+        if changed {
+            entry.dirty = true;
+        }
     }
 
     // Команды
@@ -121,10 +97,8 @@ pub async fn handle_message(
                         } else {
                             entry.manuly += DAILY_AMOUNT;
                             entry.last_daily = Some(today);
+                            entry.dirty = true;
                             let balance = entry.manuly;
-                            let snapshot = entry.clone();
-                            drop(entry);
-                            persist(pool, chat_id, user_id, &snapshot).await;
                             send_message(
                                 client,
                                 base,
@@ -187,8 +161,6 @@ pub async fn handle_message(
 
     let mut entry = storage.entry(key).or_default();
 
-    // Не хватает манулов — молчим, чтобы не спамить в ответ на каждый
-    // лишний брошенный смайлик без баланса.
     if entry.manuly < SPIN_COST {
         return;
     }
@@ -196,12 +168,9 @@ pub async fn handle_message(
     entry.manuly -= SPIN_COST;
     let payout = payout_for(value);
     entry.manuly += payout;
+    entry.dirty = true;
     let balance = entry.manuly;
-    let snapshot = entry.clone();
-    drop(entry);
-    persist(pool, chat_id, user_id, &snapshot).await;
 
-    // На проигрыш тоже не отвечаем — иначе бот флудит на каждый спин.
     if payout > 0 {
         send_message(
             client,

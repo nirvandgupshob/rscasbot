@@ -11,6 +11,7 @@ pub struct UserData {
     pub last_daily: Option<NaiveDate>,
     pub username: Option<String>,
     pub first_name: String,
+    pub dirty: bool,
 }
 
 impl Default for UserData {
@@ -20,13 +21,8 @@ impl Default for UserData {
             last_daily: None,
             username: None,
             first_name: "лудик".to_string(),
+            dirty: false,
         }
-    }
-}
-
-impl UserData {
-    pub fn can_claim_daily(&self, today: NaiveDate) -> bool {
-        self.last_daily != Some(today)
     }
 }
 

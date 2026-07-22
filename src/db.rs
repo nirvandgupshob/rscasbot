@@ -52,6 +52,7 @@ pub async fn load_storage(pool: &SqlitePool) -> Storage {
             last_daily: last_daily.and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok()),
             username: row.get("username"),
             first_name: row.get("first_name"),
+            dirty: false,
         };
         storage.insert((chat_id, user_id), data);
     }
