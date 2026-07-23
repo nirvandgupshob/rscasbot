@@ -51,7 +51,7 @@ pub async fn handle_message(
     let Some(user_id) = from["id"].as_i64() else {
         return;
     };
-    let first_name = from["first_name"].as_str().unwrap_or("лудик");
+    let first_name = from["first_name"].as_str().unwrap_or("лудик без юзернейма");
     let username = from["username"].as_str().map(|s| s.to_string());
     let key = (chat_id, user_id);
 
@@ -64,11 +64,9 @@ pub async fn handle_message(
         }
     }
 
-    // Команды
     if let Some(text) = message.get("text").and_then(|t| t.as_str()) {
         if let Some(cmd_raw) = text.split_whitespace().next() {
             if cmd_raw.starts_with('/') {
-                // отрезаем возможный "@botname"
                 let cmd = cmd_raw.split('@').next().unwrap_or(cmd_raw);
                 match cmd {
                     "/start" => {

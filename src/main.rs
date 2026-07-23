@@ -5,7 +5,7 @@ mod models;
 
 use crate::db::{init_db, load_storage};
 use crate::handlers::handle_message;
-use crate::models::Storage;
+use crate::models::{Storage, FLUSH_INTERVAL};
 use serde_json::Value;
 use std::env;
 use std::time::Duration;
@@ -16,7 +16,7 @@ async fn main() {
     pretty_env_logger::init();
     log::info!("Starting the bot...");
 
-    let token = env::var("TELOXIDE_TOKEN").expect("TELOXIDE_TOKEN не задан в окружении");
+    let token = env::var("TELOXIDE_TOKEN").expect("TELOXIDE_TOKEN is not set in the environment");
     let base = format!("https://api.telegram.org/bot{token}");
     let client = reqwest::Client::new();
 
@@ -25,12 +25,11 @@ async fn main() {
 
     let mut offset: i64 = 0;
 
-    // Запускаем фоновый сохранятор (flusher)
     let storage_clone = storage.clone();
     let pool_clone = pool.clone();
 
     tokio::spawn(async move {
-        let mut interval = time::interval(Duration::from_secs(10));
+        let mut interval = time::interval(Duration::from_secs(FLUSH_INTERVAL));
         loop {
             interval.tick().await;
 
