@@ -139,6 +139,70 @@ pub async fn handle_message(
                             send_message(client, base, chat_id, &out).await;
                         }
                     }
+                    "/grant" => {
+                        let is_admin = storage.get(&key).map(|d| d.is_admin).unwrap_or(false);
+                        if !is_admin {
+                            send_message(client, base, chat_id, "You have no power here.").await;
+                            return;
+                        }
+
+                        let parts: Vec<&str> = text.split_whitespace().collect();
+                        if parts.len() < 3 {
+                            return;
+                        }
+                        let target = parts[1];
+                        let Ok(amount) = parts[2].parse::<i64>() else {
+                            return;
+                        };
+
+                        if target.eq_ignore_ascii_case("all") {
+                            let mut count = 0;
+                            for mut entry in storage.iter_mut() {
+                                if entry.key().0 == chat_id {
+                                    entry.manuly += amount;
+                                    entry.dirty = true;
+                                    count += 1;
+                                }
+                            }
+                            send_message(
+                                client,
+                                base,
+                                chat_id,
+                                &format!("Насыпал {amount} манулов всем участникам этого чата (всего: {count})."),
+                            )
+                            .await;
+                        } else {
+                            let target_clean = target.trim_start_matches('@');
+                            let mut found_key = None;
+                            for entry in storage.iter() {
+                                if entry.key().0 == chat_id {
+                                    if let Some(ref uname) = entry.value().username {
+                                        if uname.eq_ignore_ascii_case(target_clean) {
+                                            found_key = Some(*entry.key());
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+
+                            if let Some(k) = found_key {
+                                let mut entry = storage.get_mut(&k).unwrap();
+                                entry.manuly += amount;
+                                entry.dirty = true;
+                                let new_balance = entry.manuly;
+                                let name = display_name(&entry);
+                                drop(entry);
+
+                                send_message(
+                                    client,
+                                    base,
+                                    chat_id,
+                                    &format!(" Выдано {amount} манулов лудику {name}. Новый баланс: {new_balance}"),
+                                )
+                                .await;
+                            }
+                        }
+                    }
                     _ => {}
                 }
                 return;
