@@ -4,9 +4,15 @@ use chrono::Local;
 use serde_json::Value;
 
 fn display_name(data: &UserData) -> String {
-    match &data.username {
+    let base = match &data.username {
         Some(u) => format!("@\u{200B}{u}"),
         None => data.first_name.clone(),
+    };
+
+    if let Some(ref title) = data.title {
+        format!("{title} {base}")
+    } else {
+        base
     }
 }
 
@@ -108,12 +114,17 @@ pub async fn handle_message(
                         }
                     }
                     "/balance" => {
+                        let display = storage
+                            .get(&key)
+                            .map(|d| display_name(&d))
+                            .unwrap_or_else(|| first_name.to_string());
                         let manuly = storage.get(&key).map(|d| d.manuly).unwrap_or(0);
+
                         send_message(
                             client,
                             base,
                             chat_id,
-                            &format!("Твой баланс: {manuly} манулов"),
+                            &format!("***{display}***, твой баланс: `{manuly}` манулов"),
                         )
                         .await;
                     }
