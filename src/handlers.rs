@@ -25,7 +25,7 @@ async fn send_message(client: &reqwest::Client, base: &str, chat_id: i64, text: 
     let url = format!("{base}/sendMessage");
     let resp = client
         .post(&url)
-        .json(&serde_json::json!({ "chat_id": chat_id, "text": text }))
+        .json(&serde_json::json!({ "chat_id": chat_id, "text": text, "parse_mode": "Markdown" }))
         .send()
         .await;
     if let Err(e) = resp {
@@ -77,7 +77,8 @@ pub async fn handle_message(
                             "Начинаем наше лудоприключение. Крутите казик, чтобы проигрывать виртуальных манулов 🎰\n\
                              /daily — раз в день забрать 10 манулов.\n\
                              Кидай эмодзи 🎰 в чат — один прокрут стоит 1 манула.\n\
-                             /balance — баланс, /top — рейтинг чата.",
+                             /balance — баланс, /top — рейтинг чата.\n\
+                             *Если у Вас 0 на счету, то следующие крутки не будут учитываться!!*",
                         )
                         .await;
                     }
@@ -228,7 +229,7 @@ pub async fn handle_message(
     }
 
     entry.manuly -= SPIN_COST;
-    let payout = payout_for(value);
+    let payout = (payout_for(value) as f64 * entry.coef) as i64;
     entry.manuly += payout;
     entry.dirty = true;
     let balance = entry.manuly;
