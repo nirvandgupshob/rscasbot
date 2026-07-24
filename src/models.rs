@@ -35,6 +35,13 @@ impl Default for UserData {
         }
     }
 }
+#[derive(Clone)]
+pub struct ShopItem {
+    pub lot_id: i32,
+    pub name: String,
+    pub price: i64,
+    pub is_unique: bool,
+}
 
 // Ключ — (chat_id, user_id): баланс и рейтинг считаются per-chat.
 pub type Storage = Arc<DashMap<(i64, i64), UserData>>;

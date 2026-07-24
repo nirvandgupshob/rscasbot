@@ -1,7 +1,9 @@
+use crate::db::{get_shop_item_by_id, get_shop_items, is_unique_taken, occupy_unique_title};
 use crate::game::{combo_name, payout_for};
 use crate::models::{Storage, UserData, DAILY_AMOUNT, SPIN_COST};
 use chrono::Local;
 use serde_json::Value;
+use sqlx::sqlite::SqlitePool;
 
 fn display_name(data: &UserData) -> String {
     let base = match &data.username {
@@ -43,6 +45,7 @@ pub async fn handle_message(
     base: &str,
     message: &Value,
     storage: &Storage,
+    pool: &SqlitePool,
 ) {
     if is_forwarded(message) {
         return;
@@ -150,6 +153,97 @@ pub async fn handle_message(
                             }
                             send_message(client, base, chat_id, &out).await;
                         }
+                    }
+                    "/shop" => {
+                        let items = get_shop_items(pool).await;
+                        if items.is_empty() {
+                            send_message(client, base, chat_id, "Магазин пока пуст.").await;
+                            return;
+                        }
+
+                        let mut out = String::from("🛒 *Магазин званий и предметов:*\n\n");
+                        for item in items {
+                            let uniqueness = if item.is_unique {
+                                " (уникальное)"
+                            } else {
+                                ""
+                            };
+                            out.push_str(&format!(
+                                "`#{}` — *{}*{} — `{}` манулов\n",
+                                item.lot_id, item.name, uniqueness, item.price
+                            ));
+                        }
+                        out.push_str("\nКупить можно командой: `/buy <id>`");
+                        send_message(client, base, chat_id, &out).await;
+                    }
+                    "/buy" => {
+                        let parts: Vec<&str> = text.split_whitespace().collect();
+                        if parts.len() < 2 {
+                            send_message(
+                                client,
+                                base,
+                                chat_id,
+                                "Укажите ID товара. Пример: `/buy 1`",
+                            )
+                            .await;
+                            return;
+                        }
+                        let Ok(lot_id) = parts[1].parse::<i32>() else {
+                            send_message(client, base, chat_id, "Неверный формат ID.").await;
+                            return;
+                        };
+
+                        let Some(item) = get_shop_item_by_id(pool, lot_id).await else {
+                            send_message(client, base, chat_id, "Товар с таким ID не найден.")
+                                .await;
+                            return;
+                        };
+
+                        if item.is_unique && is_unique_taken(pool, chat_id, lot_id).await {
+                            send_message(
+                                client,
+                                base,
+                                chat_id,
+                                "Этот уникальный титул уже кем-то куплен в этом чате!",
+                            )
+                            .await;
+                            return;
+                        }
+
+                        let mut entry = storage.entry(key).or_default();
+                        if entry.manuly < item.price {
+                            send_message(
+                                client,
+                                base,
+                                chat_id,
+                                &format!(
+                                    "Недостаточно манулов! Нужно `{}`, а у вас `{}`.",
+                                    item.price, entry.manuly
+                                ),
+                            )
+                            .await;
+                            return;
+                        }
+
+                        entry.manuly -= item.price;
+                        entry.title = Some(item.name.clone());
+                        entry.dirty = true;
+
+                        if item.is_unique {
+                            drop(entry);
+                            occupy_unique_title(pool, chat_id, lot_id, user_id).await;
+                        }
+
+                        send_message(
+                            client,
+                            base,
+                            chat_id,
+                            &format!(
+                                "Поздравляем с покупкой! Теперь ваше звание: *{}*",
+                                item.name
+                            ),
+                        )
+                        .await;
                     }
                     "/grant" => {
                         let is_admin = storage.get(&key).map(|d| d.is_admin).unwrap_or(false);

@@ -1,4 +1,4 @@
-use crate::models::{Storage, UserData};
+use crate::models::{ShopItem, Storage, UserData};
 use chrono::{Local, NaiveDate};
 use dashmap::DashMap;
 use sqlx::sqlite::{SqlitePool, SqlitePoolOptions};
@@ -6,7 +6,6 @@ use sqlx::Row;
 use std::sync::Arc;
 
 pub async fn init_db() -> SqlitePool {
-    // mode=rwc: создаёт файл, если его ещё нет
     let pool = SqlitePoolOptions::new()
         .max_connections(5)
         .connect("sqlite://casino.db?mode=rwc")
@@ -23,7 +22,7 @@ pub async fn init_db() -> SqlitePool {
             first_name  TEXT NOT NULL DEFAULT '',
             title       TEXT,
             is_admin    BOOLEAN NOT NULL DEFAULT 0,
-            coef  REAL NOT NULL DEFAULT 1.0,
+            coef        REAL NOT NULL DEFAULT 1.0,
             updated_at  TEXT NOT NULL,
             PRIMARY KEY (chat_id, user_id)
         )",
@@ -31,6 +30,30 @@ pub async fn init_db() -> SqlitePool {
     .execute(&pool)
     .await
     .expect("unable to create table users");
+
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS shop_items (
+        lot_id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        price INTEGER NOT NULL,
+        is_unique BOOLEAN NOT NULL DEFAULT 0
+        )",
+    )
+    .execute(&pool)
+    .await
+    .expect("unable to create table shop_items");
+
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS unique_titles (
+            chat_id     INTEGER NOT NULL,
+            lot_id      INTEGER NOT NULL,
+            user_id     INTEGER NOT NULL,
+            PRIMARY KEY (chat_id, lot_id)
+        )",
+    )
+    .execute(&pool)
+    .await
+    .expect("unable to create table unique_titles");
 
     pool
 }
@@ -98,4 +121,56 @@ pub async fn persist(pool: &SqlitePool, chat_id: i64, user_id: i64, data: &UserD
     if let Err(e) = res {
         log::warn!("persist failed for ({chat_id}, {user_id}): {e}");
     }
+}
+pub async fn is_unique_taken(pool: &SqlitePool, chat_id: i64, lot_id: i32) -> bool {
+    let row = sqlx::query("SELECT 1 FROM unique_titles WHERE chat_id = ?1 AND lot_id = ?2")
+        .bind(chat_id)
+        .bind(lot_id)
+        .fetch_optional(pool)
+        .await;
+
+    matches!(row, Ok(Some(_)))
+}
+
+pub async fn occupy_unique_title(pool: &SqlitePool, chat_id: i64, lot_id: i32, user_id: i64) {
+    let _ = sqlx::query(
+        "INSERT OR REPLACE INTO unique_titles (chat_id, lot_id, user_id) VALUES (?1, ?2, ?3)",
+    )
+    .bind(chat_id)
+    .bind(lot_id)
+    .bind(user_id)
+    .execute(pool)
+    .await;
+}
+
+pub async fn get_shop_items(pool: &SqlitePool) -> Vec<ShopItem> {
+    let rows = sqlx::query("SELECT lot_id, name, price, is_unique FROM shop_items")
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+
+    rows.into_iter()
+        .map(|row| ShopItem {
+            lot_id: row.get("lot_id"),
+            name: row.get::<String, _>("name"),
+            price: row.get("price"),
+            is_unique: row.get("is_unique"),
+        })
+        .collect()
+}
+
+pub async fn get_shop_item_by_id(pool: &SqlitePool, lot_id: i32) -> Option<ShopItem> {
+    let row =
+        sqlx::query("SELECT lot_id, name, price, is_unique FROM shop_items WHERE lot_id = ?1")
+            .bind(lot_id)
+            .fetch_optional(pool)
+            .await
+            .ok()?;
+
+    row.map(|r| ShopItem {
+        lot_id: r.get("lot_id"),
+        name: r.get::<String, _>("name"),
+        price: r.get("price"),
+        is_unique: r.get("is_unique"),
+    })
 }

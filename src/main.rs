@@ -81,7 +81,7 @@ async fn main() {
                         offset = update_id + 1;
                     }
                     if let Some(message) = update.get("message") {
-                        handle_message(&client, &base, message, &storage).await;
+                        handle_message(&client, &base, message, &storage, &pool).await;
                     }
                 }
             }
