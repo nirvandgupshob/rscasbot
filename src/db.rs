@@ -174,3 +174,14 @@ pub async fn get_shop_item_by_id(pool: &SqlitePool, lot_id: i32) -> Option<ShopI
         is_unique: r.get("is_unique"),
     })
 }
+pub async fn user_has_unique_title(pool: &SqlitePool, chat_id: i64, user_id: i64) -> bool {
+    let result: Result<Option<i64>, _> = sqlx::query_scalar(
+        "SELECT 1 FROM unique_titles WHERE chat_id = ?1 AND user_id = ?2 LIMIT 1",
+    )
+    .bind(chat_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await;
+
+    matches!(result, Ok(Some(_)))
+}

@@ -83,10 +83,11 @@ pub async fn handle_message(
                             client,
                             base,
                             chat_id,
-                            "Начинаем наше лудоприключение. Крутите казик, чтобы проигрывать виртуальных манулов 🎰\n\
+                            "Начинаем наше лудоприключение. Крутите слоты, чтобы проигрывать виртуальных манулов 🎰\n\
                              /daily — раз в день забрать 10 манулов.\n\
-                             Кидай эмодзи 🎰 в чат — один прокрут стоит 1 манула.\n\
+                             Кидай эмодзи 🎰 в чат — один прокрут стоит 1 манул.\n\
                              /balance — баланс, /top — рейтинг чата.\n\
+                             /shop — магазин доступных для покупки званий (будут отображаться перед вашим именем в командах) \n\
                              *Если у Вас 0 на счету, то следующие крутки не будут учитываться!!*",
                         )
                         .await;
@@ -96,24 +97,40 @@ pub async fn handle_message(
                         let mut entry = storage.entry(key).or_default();
                         if entry.last_daily == Some(today) {
                             send_message(
-                                client,
-                                base,
-                                chat_id,
-                                &format!("{first_name}, получить бонуску для додепа сможешь только завтра "),
-                            )
-                            .await;
+                            client,
+                            base,
+                            chat_id,
+                            &format!("{first_name}, получить бонуску для додепа сможешь только завтра "),
+                        )
+                        .await;
                         } else {
-                            entry.manuly += DAILY_AMOUNT;
+                            // Проверяем, есть ли у пользователя уникальное звание в этом чате
+                            let has_unique =
+                                crate::db::user_has_unique_title(pool, chat_id, user_id).await;
+                            let reward = if has_unique {
+                                DAILY_AMOUNT * 2
+                            } else {
+                                DAILY_AMOUNT
+                            };
+
+                            entry.manuly += reward;
                             entry.last_daily = Some(today);
                             entry.dirty = true;
                             let balance = entry.manuly;
+
+                            let title_bonus_msg = if has_unique {
+                                " (с учетом уникального звания x2)"
+                            } else {
+                                ""
+                            };
+
                             send_message(
-                                client,
-                                base,
-                                chat_id,
-                                &format!("{first_name}, +{DAILY_AMOUNT} манулов. Баланс: {balance} манулов"),
-                            )
-                            .await;
+                            client,
+                            base,
+                            chat_id,
+                            &format!("{first_name}, +{reward} манулов{title_bonus_msg}. Баланс: {balance} манулов"),
+                        )
+                        .await;
                         }
                     }
                     "/balance" => {
