@@ -162,7 +162,14 @@ pub async fn handle_message(
                         }
 
                         let mut out = String::from("🛒 *Магазин званий и предметов:*\n\n");
+                        let mut available_count = 0;
+
                         for item in items {
+                            if item.is_unique && is_unique_taken(pool, chat_id, item.lot_id).await {
+                                continue;
+                            }
+
+                            available_count += 1;
                             let uniqueness = if item.is_unique {
                                 " (уникальное)"
                             } else {
@@ -173,6 +180,12 @@ pub async fn handle_message(
                                 item.lot_id, item.name, uniqueness, item.price
                             ));
                         }
+
+                        if available_count == 0 {
+                            send_message(client, base, chat_id, "В данный момент все уникальные звания распроданы, а других товаров нет!").await;
+                            return;
+                        }
+
                         out.push_str("\nКупить можно командой: `/buy <id>`");
                         send_message(client, base, chat_id, &out).await;
                     }
